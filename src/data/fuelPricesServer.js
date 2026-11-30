@@ -1,9 +1,12 @@
 /**
  * Fuel prices (FR) — the server route behind the `fuel-prices-fr` layer.
  *
- *   GET /api/fuel-fr/stations — every station, joined onto the frozen
- *                               before-prices pack (see `fuelPricesFeed.js`)
- *   GET /api/fuel-fr/status   — provenance and counts, no rows
+ *   GET /api/fuel-fr/stations     — every station, joined onto the frozen
+ *                                   before-prices pack (see `fuelPricesFeed.js`)
+ *   GET /api/fuel-fr/station/<id> — one station's identity: postcode, hours,
+ *                                   services (`fuelStationDetails`), read from
+ *                                   the same copy of the feed
+ *   GET /api/fuel-fr/status       — provenance and counts, no rows
  *
  * WHY A ROUTE when the upstream export answers `Access-Control-Allow-Origin: *`:
  * the join reads a 9 000-station pack the browser has no reason to download,
@@ -29,6 +32,7 @@ import zlib from 'node:zlib';
 import {
   FUEL_FR_EXPORT_URL,
   fuelPayload,
+  fuelStationDetails,
   joinFuelStations,
 } from './fuelPricesFeed.js';
 
@@ -74,7 +78,7 @@ export function createFuelPricesService({
   const archiveDir = path.join(root, '.gev-cache', 'archive', 'fuel-fr');
 
   let reference;
-  let entry = null; // { at, records, payload }
+  let entry = null; // { at, records, payload, byId }
   let diskChecked = false;
   let inFlight = null;
   let lastError = null;
@@ -166,6 +170,20 @@ export function createFuelPricesService({
     return inFlight;
   }
 
+  /**
+   * One station's identity, from the copy the map was drawn from — the same
+   * read, so the card never describes a station the map does not hold.
+   * @param {string} id
+   * @returns {Promise<?ReturnType<typeof fuelStationDetails>>} null when the feed has no such station.
+   */
+  async function station(id) {
+    await stations();
+    if (!entry) return null;
+    entry.byId ||= new Map(entry.records.map((record) => [String(record?.id ?? '').trim(), record]));
+    const record = entry.byId.get(String(id));
+    return record ? fuelStationDetails(record) : null;
+  }
+
   function status() {
     const ref = readReference();
     return {
@@ -179,11 +197,14 @@ export function createFuelPricesService({
     };
   }
 
-  return { stations, status, readReference };
+  return { stations, station, status, readReference };
 }
 
+/** A station id of the feed: its département's digits, then a serial. */
+const STATION_ID_PATTERN = /^\d{4,10}$/;
+
 /**
- * Mount the two routes.
+ * Mount the three routes.
  * @param {object} middlewares connect instance.
  * @param {{service: ReturnType<typeof createFuelPricesService>, allow: (key: string) => boolean, clientKey: (req: object) => string}} deps
  */
@@ -200,6 +221,25 @@ export function installFuelPricesRoutes(middlewares, { service, allow, clientKey
   middlewares.use('/api/fuel-fr/status', (req, res) => {
     if (req.method !== 'GET') { send(res, 405, { error: 'Method Not Allowed' }); return; }
     send(res, 200, service.status());
+  });
+  // Connect only matches a mount at a `/` or `.` boundary, so `/station`
+  // never answers `/stations`; the id is what is left of the path.
+  middlewares.use('/api/fuel-fr/station', async (req, res) => {
+    if (req.method !== 'GET') { send(res, 405, { error: 'Method Not Allowed' }); return; }
+    const id = String(req.url || '').split('?')[0].replace(/^\/+|\/+$/g, '');
+    if (!STATION_ID_PATTERN.test(id)) { send(res, 400, { error: 'Bad station id', code: 'fuel-station-id' }); return; }
+    if (!allow(clientKey(req))) { send(res, 429, { error: 'Rate limit exceeded' }, { 'Retry-After': '10' }); return; }
+    try {
+      const details = await service.station(id);
+      if (!details) { send(res, 404, { error: 'No such station in the feed', code: 'fuel-station-unknown' }); return; }
+      send(res, 200, details, { 'Cache-Control': 'public, max-age=600' });
+    } catch (error) {
+      send(res, 503, {
+        error: 'The fuel price feed did not answer and no recent copy exists.',
+        code: 'fuel-feed-unavailable',
+        detail: String(error?.message || error),
+      });
+    }
   });
   middlewares.use('/api/fuel-fr/stations', async (req, res) => {
     if (req.method !== 'GET') { send(res, 405, { error: 'Method Not Allowed' }); return; }

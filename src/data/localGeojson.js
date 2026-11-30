@@ -1633,9 +1633,20 @@ export function createLocalGeoJsonLayer({
     }));
   }
 
+  /**
+   * What the selected feature's tag and card say: the pack's own `cardCopy`
+   * first, as its ambient label does. The id-branched copy only knows the
+   * four bundled packs and titles anything else « Feature » — which is what
+   * a clicked fuel station said over the map until 2026-11-30.
+   */
   function keySelectionCopy(record) {
     const props = record.entity?.__localProperties || {};
-    const copy = localInfrastructureOverlayCopy(props, id, { areaM2: record.areaM2 });
+    const own = typeof cardCopy === 'function'
+      ? (cardCopy(props, { areaM2: record.areaM2, params: { ..._params } }) || null)
+      : null;
+    const copy = own?.title
+      ? { title: own.title, details: Array.isArray(own.details) ? own.details : [] }
+      : localInfrastructureOverlayCopy(props, id, { areaM2: record.areaM2 });
     return { props, copy };
   }
 
@@ -2165,6 +2176,9 @@ export function createLocalGeoJsonLayer({
         _params = next;
         if (regroup) regroupRecords();
         applyGroupFilter();
+        // The selected tag says what the reading answers (« 2,130 €/L ·
+        // Esso »), so a new reading rewrites it.
+        if (_keySelected) publishKeySelection();
         // A chip that re-reveals a group has to re-place its drawn segments as
         // well as re-show its markers, and only the geometry pass does that —
         // without this they would stay hidden until the camera next moved.

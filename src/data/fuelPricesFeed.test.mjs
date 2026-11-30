@@ -23,15 +23,17 @@ import {
   fuelPriceCuts,
   fuelPriceCutsByFuel,
   fuelShortageMask,
+  fuelStationDetails,
   fuelStationProps,
   fuelViewBand,
   fuelViewBandKeys,
   joinFuelStations,
   normalizeFuelPrice,
   normalizeFuelView,
+  parseFuelHours,
   parseParisWallClock,
 } from './fuelPricesFeed.js';
-import { createFuelPricesService, parisDay } from './fuelPricesServer.js';
+import { createFuelPricesService, installFuelPricesRoutes, parisDay } from './fuelPricesServer.js';
 
 const NOW = Date.UTC(2026, 10, 23, 8, 20, 55); // 2026-11-23 09:20:55 in Paris
 
@@ -302,4 +304,77 @@ test('a reading puts a station in a band: drop, price, shortage or no price', ()
   assert.equal(normalizeFuelView('SP95'), 'sp95');
   assert.deepEqual(fuelViewBandKeys('e10'), ['p1', 'p2', 'p3', 'p4', 'p5', 'rupture', 'inconnue']);
   assert.deepEqual(fuelViewBandKeys('baisse'), ['forte', 'annoncee', 'partielle', 'aucune', 'rupture', 'inconnue']);
+});
+
+test('the hours read as Monday-first slots in minutes; a day named alone is closed', () => {
+  const week = parseFuelHours('Automate-24-24, Lundi06.30-21.30, Mardi 08.00-12.30 et 13.30-19.00, '
+    + 'Mercredi00.00-23.59, Jeudi06.30-21.30, Vendredi06.30-21.30, Samedi 07.00-13.00 et 13.00-13.00, Dimanche');
+  assert.deepEqual(week, [
+    [[390, 1290]],
+    [[480, 750], [810, 1140]],
+    [[0, 1440]],
+    [[390, 1290]],
+    [[390, 1290]],
+    [[420, 780]],
+    [],
+  ]);
+  assert.equal(parseFuelHours('Automate-24-24'), null, 'no day named: no hours');
+  assert.equal(parseFuelHours(null), null);
+  assert.deepEqual(parseFuelHours('Dimanche08.00-12.00'), [null, null, null, null, null, null, [[480, 720]]]);
+});
+
+test('a record becomes the identity the card prints: postcode, card payment, services', () => {
+  const details = fuelStationDetails(row({
+    horaires_automate_24_24: 'Oui',
+    horaires_jour: 'Lundi07.00-20.00',
+    services_service: ['Automate CB 24/24', 'Lavage automatique', 'DAB (Distributeur automatique de billets)', 'Hammam'],
+  }));
+  assert.deepEqual(details, {
+    id: '56580001',
+    postcode: '56580',
+    cardPump24h: true,
+    hours: [[[420, 1200]], null, null, null, null, null, null],
+    services: ['cardPump', 'carWash', 'cashMachine'],
+    otherServices: ['Hammam'],
+  });
+  const bare = fuelStationDetails(row({ cp: '', horaires_automate_24_24: null, services_service: null }));
+  assert.equal(bare.postcode, null);
+  assert.equal(bare.cardPump24h, null);
+  assert.deepEqual(bare.services, []);
+  assert.match(FUEL_FR_EXPORT_URL, /horaires_automate_24_24,horaires_jour,services_service/);
+});
+
+test('one station is served from the copy the map was drawn from, and only a station id is read', async () => {
+  const records = manyRecords();
+  records[0] = { ...records[0], horaires_automate_24_24: 'Non', services_service: ['Laverie'] };
+  let calls = 0;
+  const service = createFuelPricesService({
+    fetchImpl: async () => { calls += 1; return { ok: true, status: 200, json: async () => records }; },
+    root: tempRoot(),
+    now: () => NOW,
+    log: () => {},
+  });
+  const handlers = new Map();
+  installFuelPricesRoutes({ use: (route, handler) => handlers.set(route, handler) }, {
+    service, allow: () => true, clientKey: () => 'test',
+  });
+  const call = async (url) => {
+    const res = {
+      headersSent: false,
+      status: 0,
+      body: '',
+      writeHead(status) { this.status = status; },
+      end(body) { this.body = body; this.headersSent = true; },
+    };
+    await handlers.get('/api/fuel-fr/station')({ method: 'GET', url, headers: {} }, res);
+    return { status: res.status, body: JSON.parse(res.body) };
+  };
+  const found = await call(`/${records[0].id}`);
+  assert.equal(found.status, 200);
+  assert.equal(found.body.cardPump24h, false);
+  assert.deepEqual(found.body.services, ['laundry']);
+  assert.equal((await call('/99999999')).status, 404);
+  assert.equal((await call('/../status')).status, 400);
+  assert.equal((await call('/')).status, 400);
+  assert.equal(calls, 1, 'one upstream read for the map and every card');
 });

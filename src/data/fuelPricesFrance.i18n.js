@@ -130,7 +130,6 @@ export default defineMessages({
   card: {
     station: { fr: 'Station', en: 'Station' },
     independent: { fr: 'Indépendant ou non renseigné', en: 'Independent or not recorded' },
-    motorway: { fr: 'Autoroute', en: 'Motorway' },
     price: {
       fr: (price) => `${price} €/L`,
       en: (price) => `€${price}/L`,
@@ -145,41 +144,16 @@ export default defineMessages({
       fr: 'Gazole, depuis la semaine du 24 au 30 octobre',
       en: 'Diesel, since the week of 24 to 30 October',
     },
-    gazoleNow: {
-      fr: (price, when) => `Gazole : ${price} (${when})`,
-      en: (price, when) => `Diesel: ${price} (${when})`,
-      sample: ['€1.689/L', '23/11 09:10'],
-    },
     gazoleBefore: {
       fr: (price) => `Avant : ${price} (moyenne du 24 au 30/10)`,
       en: (price) => `Before: ${price} (mean of 24–30 Oct)`,
       sample: ['€1.923/L'],
     },
-    e10: {
-      fr: (price, drop) => `E10 : ${price}${drop ? ` · ${drop}` : ''}`,
-      en: (price, drop) => `E10: ${price}${drop ? ` · ${drop}` : ''}`,
-      sample: ['€1.799/L', '−4 c'],
-    },
     noGazole: { fr: 'Pas de prix du gazole récent.', en: 'No recent diesel price.' },
-    fuelNow: {
-      fr: (fuel, price, when) => `${fuel} : ${price}${when ? ` (${when})` : ''}`,
-      en: (fuel, price, when) => `${fuel}: ${price}${when ? ` (${when})` : ''}`,
-      sample: ['SP95', '€1.989/L', '23/11 09:10'],
-    },
-    priceCaption: {
-      fr: (fuel) => `Prix du ${fuel}`,
-      en: (fuel) => `${fuel} price`,
-      sample: ['SP95'],
-    },
-    noFuel: {
-      fr: (fuel) => `Pas de prix du ${fuel} récent.`,
-      en: (fuel) => `No recent ${fuel} price.`,
-      sample: ['SP95'],
-    },
-    shortage: {
-      fr: (fuels) => `En rupture : ${fuels}`,
-      en: (fuels) => `Out of stock: ${fuels}`,
-      sample: ['SP95, E10'],
+    e10Change: {
+      fr: (drop) => `SP95-E10 : ${drop} sur la même période`,
+      en: (drop) => `SP95-E10: ${drop} over the same weeks`,
+      sample: ['−4 c'],
     },
     noBefore: {
       fr: 'Pas assez de prix déclarés du 24 au 30 octobre.',
@@ -190,8 +164,8 @@ export default defineMessages({
       en: 'The gap also includes what the market did.',
     },
     source: {
-      fr: 'prix-carburants.gouv.fr · enseigne © contributeurs OpenStreetMap',
-      en: 'prix-carburants.gouv.fr · brand © OpenStreetMap contributors',
+      fr: 'prix-carburants.gouv.fr · enseigne © contributeurs OpenStreetMap · logos Wikimedia Commons',
+      en: 'prix-carburants.gouv.fr · brand © OpenStreetMap contributors · logos Wikimedia Commons',
     },
   },
   stale: {

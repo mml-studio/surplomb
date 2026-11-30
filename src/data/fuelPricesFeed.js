@@ -68,7 +68,11 @@ export const FUEL_FR_EXPORT_URL =
   `https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/${FUEL_FR_DATASET}/exports/json`
   + '?select=id,latitude,longitude,cp,ville,adresse,pop,' // i18n-ignore-line — column names
   + FUEL_FR_FUELS.map((fuel) => `${fuel.key}_prix,${fuel.key}_maj`).join(',') // i18n-ignore-line — column names
-  + ',carburants_rupture_temporaire'; // i18n-ignore-line — column name
+  + ',carburants_rupture_temporaire' // i18n-ignore-line — column name
+  // The station card's identity (`fuelStationDetails`): read by the route
+  // only, never sent with the map's rows. Measured 2026-11-30: the export
+  // grows from 4.9 to 8.0 MB (727 to 970 KB gzipped) and from 2.7 to 3.4 s.
+  + ',horaires_automate_24_24,horaires_jour,services_service'; // i18n-ignore-line — column names
 
 /** A declared price older than this is not a current price (pre-registered rule). */
 export const FUEL_FR_MAX_AGE_DAYS = 30;
@@ -554,4 +558,127 @@ export function fuelPriceCutsByFuel(stations) {
     }
   }
   return Object.fromEntries(FUEL_FR_FUEL_KEYS.map((key) => [key, fuelPriceCuts(values[key])]));
+}
+
+// ── The station's identity card ─────────────────────────────────────────
+//
+// Read from the same export as the prices, but sent one station at a time
+// (`GET /api/fuel-fr/station/<id>`), when a reader opens that station's card:
+// the hours and services of ten thousand stations would add a third to the
+// map's payload for a card most visitors open once or twice.
+//
+// Coverage, measured on the export of 2026-11-30 (9 830 stations): the
+// 24/7 card-payment flag on all of them (5 648 « Oui »), a list of services
+// on 9 161, opening hours on 4 073 — another 2 621 only say « Automate-24-24 »
+// and 3 136 say nothing.
+
+/**
+ * The services the feed names, in its own words, → a stable key the card
+ * translates. Closed vocabulary: these 27 are every value of the export of
+ * 2026-11-30, most frequent first. A value not in it is kept as written.
+ */
+// i18n-ignore-start — the feed's own values, matched, never shown as written
+export const FUEL_FR_SERVICES = Object.freeze({
+  'Vente de gaz domestique (Butane, Propane)': 'bottledGas',
+  'Automate CB 24/24': 'cardPump',
+  'Station de gonflage': 'tyreAir',
+  'Boutique alimentaire': 'foodShop',
+  'Piste poids lourds': 'hgvLane',
+  'DAB (Distributeur automatique de billets)': 'cashMachine',
+  'Boutique non alimentaire': 'shop',
+  'Carburant additivé': 'premiumFuel',
+  'Lavage automatique': 'carWash',
+  'Toilettes publiques': 'toilets',
+  'Lavage manuel': 'handWash',
+  'Relais colis': 'parcels',
+  'Restauration à emporter': 'takeaway',
+  'Laverie': 'laundry',
+  'Vente d\'additifs carburants': 'additives',
+  'Location de véhicule': 'rental',
+  'Wifi': 'wifi',
+  'Services réparation / entretien': 'repairs',
+  'Restauration sur place': 'restaurant',
+  'Bornes électriques': 'evCharging',
+  'Vente de fioul domestique': 'heatingOil',
+  'Vente de pétrole lampant': 'paraffin',
+  'Espace bébé': 'babyRoom',
+  'Bar': 'bar',
+  'Douches': 'showers',
+  'Aire de camping-cars': 'campervans',
+  'GNV': 'cng',
+});
+
+/** Day names of `horaires_jour`, Monday first. */
+const FEED_DAYS = Object.freeze(['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']);
+// i18n-ignore-end
+
+const DAY_PATTERN = /^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s*(.*)$/i;
+const SLOT_PATTERN = /(\d{1,2})[.:h](\d{2})\s*-\s*(\d{1,2})[.:h](\d{2})/g;
+
+/**
+ * The week of `horaires_jour`, Monday first.
+ *
+ * The field reads `Automate-24-24, Lundi06.30-21.30, …, Dimanche 08.00-12.30
+ * et 13.30-19.00` — a day with two slots gains a space and an « et » — and a
+ * day named with no slot is a day the shop is closed (1 416 Sundays on
+ * 2026-11-30). A slot that closes when it opens (`13.00-13.00`, seen) is no
+ * slot. Minutes since midnight; `23.59` closes at 1 440, so a day that runs
+ * `00.00-23.59` is the whole day.
+ *
+ * @param {unknown} text
+ * @returns {?Array<?Array<[number, number]>>} Seven entries, Monday first:
+ *   the slots, `[]` for a closed day, null for a day the field does not name;
+ *   null when it names no day at all.
+ */
+export function parseFuelHours(text) {
+  const week = new Array(7).fill(null);
+  let named = false;
+  for (const part of String(text ?? '').split(',')) {
+    const match = DAY_PATTERN.exec(part.trim());
+    if (!match) continue;
+    const day = FEED_DAYS.indexOf(match[1].toLowerCase());
+    const slots = [];
+    for (const slot of match[2].matchAll(SLOT_PATTERN)) {
+      const open = Number(slot[1]) * 60 + Number(slot[2]);
+      let close = Number(slot[3]) * 60 + Number(slot[4]);
+      if (close === 23 * 60 + 59) close = 24 * 60;
+      if (open > 24 * 60 || close > 24 * 60 || close === open) continue;
+      slots.push([open, close]);
+    }
+    slots.sort((a, b) => a[0] - b[0]);
+    week[day] = slots;
+    named = true;
+  }
+  return named ? week : null;
+}
+
+/**
+ * One export record → the identity the station card prints beside its prices.
+ * @param {object} record A row of the export (see {@link FUEL_FR_EXPORT_URL}).
+ * @returns {{id: string, postcode: ?string, cardPump24h: ?boolean,
+ *   hours: ?Array<?Array<[number, number]>>, services: string[], otherServices: string[]}}
+ */
+export function fuelStationDetails(record) {
+  const services = [];
+  const otherServices = [];
+  const listed = Array.isArray(record?.services_service)
+    ? record.services_service
+    : String(record?.services_service ?? '').split(/[;\n]/);
+  for (const raw of listed) {
+    const name = String(raw ?? '').trim();
+    if (!name) continue;
+    const key = FUEL_FR_SERVICES[name];
+    if (key && !services.includes(key)) services.push(key);
+    else if (!key && !otherServices.includes(name)) otherServices.push(name);
+  }
+  const flag = String(record?.horaires_automate_24_24 ?? '').trim().toLowerCase();
+  const postcode = String(record?.cp ?? '').trim();
+  return {
+    id: String(record?.id ?? '').trim(),
+    postcode: /^\d{5}$/.test(postcode) ? postcode : null,
+    cardPump24h: flag === 'oui' ? true : flag === 'non' ? false : null, // i18n-ignore-line — feed values
+    hours: parseFuelHours(record?.horaires_jour),
+    services,
+    otherServices,
+  };
 }

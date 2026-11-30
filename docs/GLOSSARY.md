@@ -226,6 +226,10 @@ text. `src/i18n/glossary.test.mjs` fails when the two lists drift apart.
 | GPL, GPLc | LPG | |
 | en rupture (de carburant) | out of stock | A temporary shortage declared by the station. |
 | station-service | filling station | |
+| automate CB 24/24 | card at the pump, 24/7 | The station's payment terminal works outside opening hours. |
+| piste poids lourds | HGV lane | |
+| station de gonflage | tyre air | |
+| fioul domestique, pétrole lampant | heating oil, paraffin | Station services. |
 | filière | generation type | |
 | palier (nucléaire) | reactor series | |
 | fil de l’eau, éclusée, lac | run-of-river, pondage, reservoir | Hydro plant types. |

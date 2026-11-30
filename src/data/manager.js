@@ -344,6 +344,132 @@ function legendHeadNode(head, extent) {
   return node;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * A card's emblem: the logo on its plate, the letters or the glyph on their
+ * colour. The logo is decorative to a screen reader — the plate carries the
+ * name — and loads lazily: it is a file of the app, fetched when a card opens.
+ * @param {object} emblem From {@link legendEmblemOf}.
+ * @returns {HTMLElement}
+ */
+function legendSelectionEmblem(emblem) {
+  const plate = document.createElement('span');
+  plate.setAttribute('role', 'img');
+  plate.setAttribute('aria-label', emblem.label);
+  plate.title = emblem.label;
+  if (emblem.src) {
+    plate.className = 'map-legend-selection-emblem is-logo';
+    if (emblem.plate) setCssVar(plate, '--emblem-plate', emblem.plate);
+    const img = document.createElement('img');
+    img.alt = '';
+    img.decoding = 'async';
+    img.loading = 'lazy';
+    img.src = emblem.src;
+    plate.appendChild(img);
+    return plate;
+  }
+  plate.className = 'map-legend-selection-emblem is-mark';
+  if (emblem.color) setCssVar(plate, '--emblem-plate', emblem.color);
+  if (emblem.text) {
+    plate.textContent = emblem.text;
+    return plate;
+  }
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', emblem.viewBox);
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', emblem.path);
+  svg.appendChild(path);
+  plate.appendChild(svg);
+  return plate;
+}
+
+/**
+ * A card's price board, drawn as the totem by the road draws it: the pump's
+ * label in its frame, the product's name, the price in lit digits with its
+ * last digit set small, and a dot in the colour the map uses for that price.
+ * A real table, so a screen reader reads each line as one.
+ * @param {{caption: ?string, items: Array<object>, empty: ?string, footnote: ?string}} board
+ * @returns {HTMLElement}
+ */
+function legendSelectionBoard(board) {
+  const block = document.createElement('div');
+  block.className = 'map-legend-selection-board';
+  if (board.caption) {
+    const caption = document.createElement('div');
+    caption.className = 'map-legend-selection-board-caption';
+    caption.textContent = board.caption;
+    block.appendChild(caption);
+  }
+  if (board.empty) {
+    const empty = document.createElement('div');
+    empty.className = 'map-legend-selection-board-empty';
+    empty.textContent = board.empty;
+    block.appendChild(empty);
+  }
+  if (board.items.length) {
+    const table = document.createElement('table');
+    const body = document.createElement('tbody');
+    for (const item of board.items) {
+      const row = document.createElement('tr');
+      row.className = [item.active ? 'is-active' : '', item.out ? 'is-out' : ''].filter(Boolean).join(' ');
+      const head = document.createElement('th');
+      head.scope = 'row';
+      if (item.code) {
+        const code = document.createElement('span');
+        code.className = `map-legend-selection-pump is-${item.shape}`;
+        code.setAttribute('aria-hidden', 'true');
+        const inner = document.createElement('span');
+        inner.textContent = item.code;
+        code.appendChild(inner);
+        head.appendChild(code);
+      }
+      const name = document.createElement('span');
+      name.className = 'map-legend-selection-board-name';
+      name.textContent = item.name;
+      if (item.note) {
+        const note = document.createElement('small');
+        note.textContent = item.note;
+        name.appendChild(note);
+      }
+      head.appendChild(name);
+      const price = document.createElement('td');
+      price.className = 'map-legend-selection-board-price';
+      price.textContent = item.value;
+      if (item.tail) {
+        const tail = document.createElement('sup');
+        tail.textContent = item.tail;
+        price.appendChild(tail);
+      }
+      const rank = document.createElement('td');
+      rank.className = 'map-legend-selection-board-rank';
+      if (item.color) {
+        const dot = document.createElement('span');
+        dot.className = 'map-legend-selection-swatch';
+        dot.style.background = item.color;
+        if (item.rank) {
+          dot.title = item.rank;
+          dot.setAttribute('role', 'img');
+          dot.setAttribute('aria-label', item.rank);
+        }
+        rank.appendChild(dot);
+      }
+      row.append(head, price, rank);
+      body.appendChild(row);
+    }
+    table.appendChild(body);
+    block.appendChild(table);
+  }
+  if (board.footnote) {
+    const foot = document.createElement('div');
+    foot.className = 'map-legend-selection-board-foot';
+    foot.textContent = board.footnote;
+    block.appendChild(foot);
+  }
+  return block;
+}
+
 /**
  * A card's timeline: one line per moment, a dot filled in the class colour
  * when the moment is reached, hollow when the register has not received it.
@@ -504,6 +630,41 @@ export function legendLinkOf(link) {
   return /^https:\/\//.test(href) && label ? { href, label } : null;
 }
 
+/** The frames a board line's code may sit in — the EU pump labels' three. */
+const BOARD_SHAPES = new Set(['circle', 'square', 'diamond']);
+
+/**
+ * A card's emblem — the brand's mark beside its title — checked, or null.
+ *
+ * Three forms: `src`, a logo the app SERVES (a same-origin path, never a URL:
+ * the card must not make the reader's browser call a third party); `text`, up
+ * to three letters on `color`; or `path`, one SVG path on `color`. `label`
+ * names it for a screen reader.
+ * @param {*} emblem
+ * @returns {?{label: string, src: ?string, plate: ?string, text: ?string,
+ *   path: ?string, viewBox: ?string, color: ?string}}
+ */
+export function legendEmblemOf(emblem) {
+  const text = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  const label = text(emblem?.label);
+  if (!label) return null;
+  const color = text(emblem.color);
+  const src = text(emblem.src);
+  if (src && /^\/(?!\/)[\w./-]+\.(svg|png|webp)$/i.test(src) && !src.includes('..')) {
+    return { label, src, plate: text(emblem.plate), text: null, path: null, viewBox: null, color: null };
+  }
+  const letters = text(emblem.text);
+  if (letters && letters.length <= 3) {
+    return { label, src: null, plate: null, text: letters, path: null, viewBox: null, color };
+  }
+  const path = text(emblem.path);
+  const viewBox = text(emblem.viewBox);
+  if (path && /^[\d\s.,eE+MmLlHhVvCcSsQqTtAaZz-]+$/.test(path) && viewBox && /^[-\d.\s]+$/.test(viewBox)) {
+    return { label, src: null, plate: null, text: null, path, viewBox, color };
+  }
+  return null;
+}
+
 /**
  * A layer's `legendSelection`, checked and normalised, or null.
  *
@@ -518,7 +679,13 @@ export function legendLinkOf(link) {
  * named values, each with an optional `meter` of `max` steps (three at most,
  * {@link METER_STEPS}): the level of every operator at a clicked point.
  * @param {*} selection
+ * `emblem` is the brand's mark beside the title ({@link legendEmblemOf});
+ * `board` a price board, one line per product, in the order given.
  * @returns {?{key: string, title: string, meta: string[], headline: ?string,
+ *   emblem: ?object,
+ *   board: ?{caption: ?string, items: Array<{code: ?string, shape: string, name: string,
+ *     value: string, tail: ?string, color: ?string, rank: ?string, note: ?string,
+ *     active: boolean, out: boolean}>, empty: ?string, footnote: ?string},
  *   lines: string[],
  *   metric: ?{heading: ?string, color: ?string, value: string, caption: string[]},
  *   chips: ?{caption: ?string, items: Array<{label: string, color: ?string}>, text: ?string,
@@ -583,6 +750,23 @@ export function legendSelectionOf(selection) {
     }))
     .filter((item) => item.label);
   const noticeTitle = text(selection.notice?.title);
+  // A price board: one line per product, its digits split as a totem prints
+  // them (« 2,13 » and a small « 0 »).
+  const boardItems = (Array.isArray(selection.board?.items) ? selection.board.items : [])
+    .map((item) => ({
+      code: text(item?.code),
+      shape: BOARD_SHAPES.has(item?.shape) ? item.shape : 'circle',
+      name: text(item?.name),
+      value: text(item?.value),
+      tail: text(item?.tail),
+      color: text(item?.color),
+      rank: text(item?.rank),
+      note: text(item?.note),
+      active: item?.active === true,
+      out: item?.out === true,
+    }))
+    .filter((item) => item.name && item.value);
+  const boardEmpty = text(selection.board?.empty);
   return {
     key: text(selection.key) || title,
     kicker: text(selection.kicker),
@@ -593,6 +777,15 @@ export function legendSelectionOf(selection) {
     notice: noticeTitle ? { title: noticeTitle, text: text(selection.notice.text) } : null,
     source: text(selection.source),
     title,
+    emblem: legendEmblemOf(selection.emblem),
+    board: boardItems.length || boardEmpty
+      ? {
+        caption: text(selection.board.caption),
+        items: boardItems,
+        empty: boardItems.length ? null : boardEmpty,
+        footnote: text(selection.board.footnote),
+      }
+      : null,
     meta: (Array.isArray(selection.meta) ? selection.meta : [selection.meta]).map(text).filter(Boolean),
     headline: text(selection.headline),
     lines: (Array.isArray(selection.lines) ? selection.lines : []).map(text).filter(Boolean),
@@ -6260,8 +6453,29 @@ export class DataLayerManager {
     close.textContent = '×';
     section.appendChild(close);
     if (selection.kicker) add('map-legend-selection-kicker', selection.kicker);
-    add('map-legend-selection-title', selection.title);
-    for (const meta of selection.meta) add('map-legend-selection-meta', meta);
+    if (selection.emblem) {
+      // The mark beside the name, the name and its small print in a column.
+      const identity = document.createElement('div');
+      identity.className = 'map-legend-selection-identity';
+      identity.appendChild(legendSelectionEmblem(selection.emblem));
+      const column = document.createElement('div');
+      column.className = 'map-legend-selection-identity-text';
+      const title = document.createElement('div');
+      title.className = 'map-legend-selection-title';
+      title.textContent = selection.title;
+      column.appendChild(title);
+      for (const meta of selection.meta) {
+        const node = document.createElement('div');
+        node.className = 'map-legend-selection-meta';
+        node.textContent = meta;
+        column.appendChild(node);
+      }
+      identity.appendChild(column);
+      section.appendChild(identity);
+    } else {
+      add('map-legend-selection-title', selection.title);
+      for (const meta of selection.meta) add('map-legend-selection-meta', meta);
+    }
     if (selection.headline) add('map-legend-selection-headline', selection.headline);
     if (selection.badge) {
       const badge = add('map-legend-selection-badge', selection.badge.label, 'span');
@@ -6290,6 +6504,7 @@ export class DataLayerManager {
       section.appendChild(strip);
     }
     for (const line of selection.lines) add('map-legend-selection-line', line);
+    if (selection.board) section.appendChild(legendSelectionBoard(selection.board));
     if (selection.rows) section.appendChild(this._legendSelectionRows(selection.rows));
     if (selection.steps) section.appendChild(legendSelectionSteps(selection.steps));
     if (selection.notice) {

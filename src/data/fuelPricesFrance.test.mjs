@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fuelShortageMask } from './fuelPricesFeed.js';
+import { setFuelStationDetailsForTest } from './fuelStationCard.js';
 import fuelPricesFrance, {
   FUEL_FR_BAND_COLORS,
   FUEL_FR_DEFAULT_PARAMS,
@@ -110,24 +111,66 @@ test('under a price reading the cheapest station wins its cell; under the drop n
   assert.ok(fuelLabelPriority({ gazole: 1.9 }, {}) > 0, 'the default reading is a price reading');
 });
 
-test('the card under a price reading lists every fuel sold, the one read first, and the shortage', () => {
+test('the card is the brand, a price board in pump order with the read fuel lit, and the shortage', () => {
   setFuelPriceCutsForTest(CUTS);
+  setFuelStationDetailsForTest(null);
   const panel = fuelSelectionPanel(station, { id: '56580001', params: { vue: 'sp95' } });
-  assert.equal(panel.metric.value, '1,989 €/L');
-  assert.equal(panel.metric.color, FUEL_FR_BAND_COLORS.p2, '1,989 sits between the 1,97 and 1,99 cuts');
-  assert.deepEqual(panel.metric.caption, ['Prix du SP95']);
-  assert.match(panel.lines[0], /^SP95 : 1,989 €\/L/);
-  assert.match(panel.lines[1], /^Gazole : 2,109 €\/L/);
-  assert.equal(panel.lines.length, 2);
-  assert.ok(panel.meta.includes('En rupture : E85'));
-
-  const none = fuelSelectionPanel(station, { id: '56580001', params: { vue: 'e85' } });
-  assert.equal(none.metric, null);
-  assert.equal(none.lines[0], 'Pas de prix du E85 récent.');
+  assert.equal(panel.title, 'E.Leclerc');
+  assert.deepEqual(panel.emblem, { src: '/brands/fuel/leclerc.svg', label: 'E.Leclerc', plate: '#ffffff' });
+  assert.deepEqual(panel.meta, ['16 rue chateaubriand', 'Bréhan']);
+  assert.equal(panel.metric, undefined, 'the board is the figure: no second one');
+  const lines = panel.board.items.map((item) => [item.code, item.name, item.value, item.tail, item.active]);
+  assert.deepEqual(lines, [
+    ['B7', 'Gazole', '2,10', '9', false],
+    ['E5', 'SP95', '1,98', '9', true],
+    ['E85', 'E85', '—', undefined, false],
+  ]);
+  assert.equal(panel.board.items[1].color, FUEL_FR_BAND_COLORS.p2, '1,989 sits between the 1,97 and 1,99 cuts');
+  assert.equal(panel.board.items[2].out, true);
+  assert.equal(panel.board.items[2].note, 'En rupture');
+  assert.equal(panel.board.items[0].note, null, 'declared the day before the newest: no date of its own');
+  assert.match(panel.board.footnote, /^Déclarés le 23\/11/);
+  assert.equal(panel.rows, null, 'no identity yet, and none asked for under node');
 
   const drop = fuelSelectionPanel(station, { id: '56580001', params: { vue: 'baisse' } });
-  assert.match(drop.metric.value, /^\D22 c$/);
-  assert.equal(fuelSelectionPanel(station, { id: '56580001' }).metric.value, '2,109 €/L');
+  assert.match(drop.headline, /^\D22 c$/);
+  assert.equal(drop.badge.color, FUEL_FR_BAND_COLORS.forte);
+  assert.equal(drop.board.items.find((item) => item.active).code, 'B7', 'the drop is a diesel drop');
+  assert.ok(drop.board.items.every((item) => item.color === null || item.out), 'no price dot the drop key does not explain');
+  assert.equal(fuelSelectionPanel(station, { id: '56580001' }).board.items[0].active, true, 'diesel by default');
+});
+
+test('the identity arrives with the postcode, today\'s hours, card payment and services', () => {
+  setFuelStationDetailsForTest('56580001', {
+    postcode: '56580',
+    cardPump24h: true,
+    hours: [[[390, 1290]], [[390, 1290]], [[390, 1290]], [[390, 1290]], [[390, 1290]], [[390, 1290]], []],
+    services: ['cardPump', 'carWash', 'tyreAir'],
+  });
+  // Monday 30 November 2026, 09:00 in Paris.
+  const monday = Date.UTC(2026, 10, 30, 8, 0);
+  const panel = fuelSelectionPanel(station, { id: '56580001', now: monday });
+  assert.deepEqual(panel.meta, ['16 rue chateaubriand', '56580 Bréhan']);
+  assert.deepEqual(panel.rows.items, [
+    { label: 'Aujourd’hui', value: '06:30–21:30 · ouvert jusqu’à 21:30' },
+    { label: 'Paiement', value: 'Carte bancaire 24 h/24 à la pompe' },
+    { label: 'Services', value: 'Lavage automatique · Gonflage' },
+  ]);
+  const sunday = Date.UTC(2026, 10, 29, 8, 0);
+  assert.equal(fuelSelectionPanel(station, { id: '56580001', now: sunday }).rows.items[0].value, 'Fermé aujourd’hui');
+  setFuelStationDetailsForTest(null);
+});
+
+test('a brand with no free logo gets its letter; no brand gets the pump', () => {
+  assert.deepEqual(fuelSelectionPanel({ ...station, brand: 'Carrefour' }, { id: '1' }).emblem,
+    { text: 'C', color: '#1d5aa8', label: 'Carrefour' });
+  const plain = fuelSelectionPanel({ ...station, brand: null }, { id: '1' });
+  assert.equal(plain.emblem.label, 'Station-service');
+  assert.ok(plain.emblem.path.length > 20);
+  assert.ok(plain.meta.includes('Indépendant ou non renseigné'));
+  assert.equal(fuelSelectionPanel({ ...station, brand: 'Autres réseaux' }, { id: '1' }).title, 'Autre réseau');
+  assert.equal(fuelSelectionPanel({ ...station, brand: 'TotalEnergies', access: true }, { id: '1' }).title,
+    'TotalEnergies Access');
 });
 
 test('the layer re-classifies on the reading and filters on the key lines', () => {
