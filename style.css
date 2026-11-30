@@ -9207,6 +9207,230 @@ body.cockpit-mode #intel-hud .hud-left-edge { left: 22px; }
   border-color: rgba(247, 171, 124, 0.6);
 }
 
+/* A STATION'S CARD (`fuelStationCard.js`): the brand's mark beside its name,
+   then the price board as the totem by the road prints it — the pump's own
+   label, the price in lit digits with its thousandth set small, and the dot
+   the map paints that price with. */
+.map-legend-selection-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-right: 34px;
+}
+
+.map-legend-selection-identity-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.map-legend-selection-identity .map-legend-selection-title {
+  padding-right: 0;
+  font-size: 18px;
+}
+
+.map-legend-selection-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 80px;
+  height: 46px;
+  border-radius: 9px;
+  background: var(--emblem-plate, #ffffff);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(247, 244, 234, 0.1);
+  overflow: hidden;
+}
+
+.map-legend-selection-emblem.is-logo {
+  padding: 7px 9px;
+}
+
+.map-legend-selection-emblem.is-logo img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.map-legend-selection-emblem.is-mark {
+  width: 46px;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.map-legend-selection-emblem.is-mark svg {
+  width: 28px;
+  height: 28px;
+  fill: #ffffff;
+}
+
+.map-legend-selection-board {
+  margin-top: 10px;
+  padding: 9px 12px 8px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #0c100f 0%, #050807 100%);
+  box-shadow: inset 0 0 0 1px rgba(247, 244, 234, 0.09), 0 1px 0 rgba(0, 0, 0, 0.4);
+}
+
+.map-legend-selection-board-caption {
+  margin-bottom: 2px;
+  font-size: 11px;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: rgba(247, 244, 234, 0.55);
+}
+
+.map-legend-selection-board-empty {
+  padding: 6px 0;
+  font-size: 13px;
+  color: rgba(247, 244, 234, 0.7);
+}
+
+.map-legend-selection-board table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.map-legend-selection-board th,
+.map-legend-selection-board td {
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(247, 244, 234, 0.07);
+  vertical-align: middle;
+}
+
+.map-legend-selection-board tr:last-child th,
+.map-legend-selection-board tr:last-child td {
+  border-bottom: none;
+}
+
+.map-legend-selection-board th {
+  padding-left: 8px;
+  font-weight: 500;
+  text-align: left;
+}
+
+/* The line the map is reading: lit, with the accent's edge. */
+.map-legend-selection-board tr.is-active th,
+.map-legend-selection-board tr.is-active td {
+  background: rgba(247, 171, 124, 0.09);
+}
+
+.map-legend-selection-board tr.is-active th {
+  box-shadow: inset 2px 0 0 rgba(247, 171, 124, 0.95);
+}
+
+/* The EU label on the nozzle: B7 in a square, E5/E10/E85 in a circle, LPG in
+   a diamond — the frame is the code, as on the pump. */
+.map-legend-selection-pump {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 34px;
+  height: 22px;
+  margin-right: 10px;
+  border: 1.5px solid rgba(247, 244, 234, 0.82);
+  vertical-align: middle;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  color: rgba(247, 244, 234, 0.95);
+}
+
+.map-legend-selection-pump.is-square {
+  border-radius: 3px;
+}
+
+.map-legend-selection-pump.is-circle {
+  border-radius: 11px;
+}
+
+.map-legend-selection-pump.is-diamond {
+  width: 19px;
+  height: 19px;
+  margin: 0 17px 0 7px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  font-size: 8.5px;
+}
+
+.map-legend-selection-pump.is-diamond > span {
+  transform: rotate(-45deg);
+}
+
+.map-legend-selection-board-name {
+  display: inline-block;
+  vertical-align: middle;
+  font-size: 14px;
+  line-height: 1.25;
+  color: rgba(247, 244, 234, 0.9);
+}
+
+.map-legend-selection-board tr.is-active .map-legend-selection-board-name {
+  font-weight: 600;
+  color: rgba(255, 255, 255, 1);
+}
+
+.map-legend-selection-board-name small {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: rgba(247, 244, 234, 0.55);
+}
+
+.map-legend-selection-board-price {
+  white-space: nowrap;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.5px;
+  font-variant-numeric: tabular-nums;
+  color: #ffd27a;
+  text-shadow: 0 0 9px rgba(255, 186, 74, 0.35);
+}
+
+.map-legend-selection-board-price sup {
+  margin-left: 1px;
+  font-size: 14px;
+  vertical-align: 0.5em;
+}
+
+.map-legend-selection-board tr.is-out .map-legend-selection-board-price {
+  font-size: 18px;
+  color: rgba(196, 167, 255, 0.85);
+  text-shadow: none;
+}
+
+.map-legend-selection-board td.map-legend-selection-board-rank {
+  width: 24px;
+  padding-right: 4px;
+  text-align: right;
+}
+
+.map-legend-selection-board-rank .map-legend-selection-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-top: 0;
+  vertical-align: middle;
+}
+
+.map-legend-selection-board-foot {
+  margin-top: 5px;
+  font-size: 11.5px;
+  letter-spacing: 0.2px;
+  color: rgba(247, 244, 234, 0.55);
+}
+
 /* ── CCTV Panel ─────────────────────────────── */
 #cctv-panel {
   --panel-expanded-width: 360px;

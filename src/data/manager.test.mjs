@@ -21,6 +21,7 @@ import {
   legendScopeLabel,
   legendScopeOf,
   legendHeadOf,
+  legendEmblemOf,
   legendLinkOf,
   legendSelectionOf,
   rowPickerOf,
@@ -5420,6 +5421,43 @@ test('a legend selection needs a title, and a link must be https', () => {
     legendSelectionOf({ title: 'x', link: { href: 'https://www.data.gouv.fr/', label: 'Source' } }).link,
     { href: 'https://www.data.gouv.fr/', label: 'Source' },
   );
+});
+
+test('an emblem is a logo the app serves, a few letters, or a glyph — never a third-party URL', () => {
+  assert.deepEqual(legendEmblemOf({ label: 'Esso', src: '/brands/fuel/esso.svg', plate: '#fff' }),
+    { label: 'Esso', src: '/brands/fuel/esso.svg', plate: '#fff', text: null, path: null, viewBox: null, color: null });
+  for (const src of ['https://upload.wikimedia.org/x.svg', '//cdn.example/x.svg', '/brands/../x.svg', '/x.svg?y', 'x.svg']) {
+    assert.equal(legendEmblemOf({ label: 'x', src }), null, src);
+  }
+  assert.equal(legendEmblemOf({ label: 'Système U', text: 'U', color: '#d4261f' }).text, 'U');
+  assert.equal(legendEmblemOf({ label: 'x', text: 'TOOLONG' }), null);
+  assert.equal(legendEmblemOf({ label: 'x', path: 'm1 2h3z', viewBox: '-1 -1 17 17' }).path, 'm1 2h3z');
+  assert.equal(legendEmblemOf({ label: 'x', path: '<script>', viewBox: '0 0 1 1' }), null);
+  assert.equal(legendEmblemOf({ src: '/a.svg' }), null, 'an emblem names what it shows');
+});
+
+test('a price board keeps its lines in order and drops a line with no price', () => {
+  const card = legendSelectionOf({
+    title: 'Esso',
+    board: {
+      caption: 'Prix au litre',
+      items: [
+        { code: 'B7', shape: 'square', name: 'Gazole', value: '2,13', tail: '0', color: '#ffa94d', active: true },
+        { code: 'E5', shape: 'hexagon', name: 'SP98', value: '1,97', tail: '6' },
+        { code: 'E5', name: 'SP95', value: '—', out: true, note: 'En rupture' },
+        { name: 'E85' },
+      ],
+      footnote: 'Déclarés le 26/11 à 12:35',
+    },
+  });
+  assert.deepEqual(card.board.items.map((item) => [item.name, item.shape, item.active, item.out]), [
+    ['Gazole', 'square', true, false],
+    ['SP98', 'circle', false, false],
+    ['SP95', 'circle', false, true],
+  ]);
+  assert.equal(card.board.footnote, 'Déclarés le 26/11 à 12:35');
+  assert.equal(legendSelectionOf({ title: 'x', board: { items: [] } }).board, null);
+  assert.equal(legendSelectionOf({ title: 'x', board: { items: [], empty: 'Aucun prix' } }).board.empty, 'Aucun prix');
 });
 
 test('a new selection card is revealed again while the rail settles, until the reader scrolls', () => {

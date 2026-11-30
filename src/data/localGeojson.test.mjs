@@ -2270,6 +2270,41 @@ test('a data centre opens its card in the key, keeps a tag on the globe, and lea
   }
 });
 
+test('a pack with its own cardCopy titles the selected tag with it, never « Feature »', async () => {
+  let clickHandler = null;
+  const published = new Map();
+  const harness = await createMeasuredLayerHarness({
+    id: 'fuel-prices-fr',
+    features: [{ lon: 4.80, lat: 45.78, size: 0.0004, properties: { brand: 'Esso', gazole: 2.13 } }],
+    overlayHost: {
+      setVisible() {},
+      setEntries(sourceId, entries) { published.set(sourceId, entries); },
+      clearSource(sourceId) { published.delete(sourceId); },
+    },
+    screenSpaceEventHandlerFactory: () => ({
+      setInputAction(handler) { clickHandler = handler; },
+      destroy() {},
+    }),
+    cardCopy: (props, { params }) => ({ title: `${params.vue} · ${props.brand}`, details: [] }),
+    defaultParams: { vue: 'gazole' },
+    rowControls: () => ({ chips: [] }),
+    keySelection: { panel: (props, context) => ({ key: 'x', title: context.title }) },
+  });
+  try {
+    const [station] = harness.entities;
+    harness.viewer.scene.pick = () => ({ id: station });
+    clickHandler({ position: { x: 400, y: 300 } });
+    assert.equal(published.get('fuel-prices-fr:selected')?.[0]?.title, 'gazole · Esso');
+    assert.equal(harness.layer.getRowControls().legendSelection.title, 'gazole · Esso');
+    // A new reading rewrites the tag the reader is looking at.
+    harness.layer.setParams({ vue: 'sp95' });
+    assert.equal(published.get('fuel-prices-fr:selected')?.[0]?.title, 'sp95 · Esso');
+  } finally {
+    await harness.layer.destroy?.(harness.viewer);
+    harness.cleanup();
+  }
+});
+
 test('a pack with no keySelection offers the key no card to close', () => {
   const layer = createLocalGeoJsonLayer({ id: 'local-ports', url: '/none.geojsonl', name: 'Ports', color: '#ffb14e' });
   assert.equal(layer.clearSelectedCard, undefined);

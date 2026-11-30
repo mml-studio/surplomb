@@ -38,20 +38,27 @@ import {
   FUEL_FR_ALL_BAND_KEYS,
   FUEL_FR_DEFAULT_VIEW,
   FUEL_FR_DROP_VIEW,
-  FUEL_FR_FUELS,
   FUEL_FR_LAYER_ID,
   FUEL_FR_PRICE_BAND_KEYS,
   FUEL_FR_SHORTAGE_BAND,
   FUEL_FR_UNKNOWN_BAND,
   FUEL_FR_VIEWS,
-  fuelInShortage,
   fuelPriceCutsByFuel,
   fuelStationProps,
   fuelViewBand,
   fuelViewBandKeys,
   normalizeFuelView,
 } from './fuelPricesFeed.js';
-import { formatDateTime, formatNumber } from '../i18n/format.js';
+import {
+  fuelBrandEmblem,
+  fuelIdentityMeta,
+  fuelIdentityRows,
+  fuelPriceBoard,
+  fuelStationDetailsState,
+  fuelStationName,
+  requestFuelStationDetails,
+} from './fuelStationCard.js';
+import { formatNumber } from '../i18n/format.js';
 import messages from './fuelPricesFrance.i18n.js';
 
 /**
@@ -146,9 +153,6 @@ function fuelName(key) {
   return messages().fuels[key] || key;
 }
 const DROP_FORMAT = Object.freeze({ maximumFractionDigits: 1, signDisplay: 'exceptZero' });
-const WHEN_FORMAT = Object.freeze({
-  day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris',
-});
 
 function priceText(value) {
   return Number.isFinite(value) ? messages().card.price(formatNumber(value, PRICE_FORMAT)) : '';
@@ -157,11 +161,6 @@ function priceText(value) {
 /** A drop of 23.4 c is printed as the CHANGE it is: −23,4 c. */
 function changeText(dropCents) {
   return Number.isFinite(dropCents) ? messages().card.drop(formatNumber(-dropCents, DROP_FORMAT)) : '';
-}
-
-function stationTitle(props) {
-  const m = messages().card;
-  return [props.brand || m.station, props.city].filter(Boolean).join(' · ');
 }
 
 /**
@@ -205,97 +204,58 @@ export function fuelLabelPriority(props, params) {
   return Number.isFinite(price) ? Math.round((10 - price) * 1000) : 0;
 }
 
-/** Fuels the station is out of, named, or ''. */
-function shortageText(props) {
-  const names = FUEL_FR_FUELS
-    .filter((fuel) => fuelInShortage(props.shortage, fuel.key))
-    .map((fuel) => fuelName(fuel.key));
-  return names.length ? messages().card.shortage(names.join(', ')) : '';
-}
-
 /**
- * The card in the map key, on click.
+ * The card in the map key, on click: the brand's mark and the station's
+ * identity over a price board (`fuelStationCard.js`). Under the drop reading
+ * the drop leads, in the band colour the map paints it with.
  * @param {object} props
- * @param {{id?: string}} [context]
+ * @param {{id?: string, params?: object, now?: number}} [context]
  * @returns {object}
  */
-export function fuelSelectionPanel(props, { id = '', params } = {}) {
+export function fuelSelectionPanel(props, { id = '', params, now = Date.now() } = {}) {
   if (!props || typeof props !== 'object') return null;
   const m = messages().card;
   const view = normalizeFuelView(params?.vue);
-  if (view !== FUEL_FR_DROP_VIEW) return fuelPricePanel(props, view, id);
-  const lines = [];
-  if (Number.isFinite(props.gazole)) {
-    lines.push(m.gazoleNow(priceText(props.gazole), formatDateTime(props.gazoleAt, WHEN_FORMAT)));
-  } else {
-    lines.push(m.noGazole);
-  }
-  if (Number.isFinite(props.gazoleBefore)) lines.push(m.gazoleBefore(priceText(props.gazoleBefore)));
-  else lines.push(m.noBefore);
-  if (Number.isFinite(props.e10)) lines.push(m.e10(priceText(props.e10), changeText(props.e10DropCents)));
-  if (Number.isFinite(props.dropCents)) lines.push(m.market);
-
-  return {
-    key: `fuel:${id || props.id}`,
-    title: stationTitle(props),
+  const stationId = String(id || props.id || '');
+  // The identity is fetched the first time the card is built; the key
+  // repaints when it lands. Not under node: the tests seed it.
+  if (typeof window !== 'undefined') requestFuelStationDetails(stationId);
+  const details = fuelStationDetailsState(stationId);
+  const panel = {
+    key: `fuel:${stationId}`,
+    title: fuelStationName(props, m.station),
+    emblem: fuelBrandEmblem(props.brand),
     meta: [
-      props.address,
+      ...fuelIdentityMeta(props, details?.data),
       props.brand ? '' : m.independent,
-      props.motorway ? m.motorway : '',
-      shortageText(props),
     ].filter(Boolean),
-    metric: Number.isFinite(props.dropCents)
-      ? {
-        value: changeText(props.dropCents),
-        color: FUEL_FR_BAND_COLORS[props.band],
-        caption: [m.dropCaption],
-      }
-      : null,
-    lines,
+    // The dots are price quintiles: under the drop reading the key explains
+    // other colours, so the board drops them rather than print an unexplained one.
+    board: fuelPriceBoard(props, {
+      fuel: viewFuel(view),
+      cutsByFuel: _priceCuts,
+      colors: FUEL_FR_BAND_COLORS,
+      ranks: view !== FUEL_FR_DROP_VIEW,
+    }),
+    rows: fuelIdentityRows(details, now),
     footnote: m.source,
     link: null,
   };
-}
-
-/**
- * The card of a station under a price reading: every fuel it sells, the one
- * read first, with the time it was declared.
- * @param {object} props
- * @param {string} view A fuel key.
- * @param {string} id
- * @returns {object}
- */
-function fuelPricePanel(props, view, id) {
-  const m = messages().card;
+  if (view !== FUEL_FR_DROP_VIEW) return panel;
   const lines = [];
-  const ordered = [view, ...FUEL_FR_FUELS.map((fuel) => fuel.key).filter((key) => key !== view)];
-  for (const key of ordered) {
-    if (!Number.isFinite(props[key])) continue;
-    const name = fuelName(key);
-    const label = name.charAt(0).toUpperCase() + name.slice(1);
-    lines.push(m.fuelNow(label, priceText(props[key]), formatDateTime(props[`${key}At`], WHEN_FORMAT)));
-  }
-  if (!Number.isFinite(props[view])) lines.unshift(m.noFuel(fuelName(view)));
-  const band = fuelViewBand(props, view, _priceCuts);
+  if (Number.isFinite(props.dropCents)) lines.push(m.dropCaption);
+  if (Number.isFinite(props.gazoleBefore)) lines.push(m.gazoleBefore(priceText(props.gazoleBefore)));
+  else lines.push(m.noBefore);
+  if (!Number.isFinite(props.gazole)) lines.push(m.noGazole);
+  if (Number.isFinite(props.e10DropCents)) lines.push(m.e10Change(changeText(props.e10DropCents)));
+  if (Number.isFinite(props.dropCents)) lines.push(m.market);
   return {
-    key: `fuel:${id || props.id}`,
-    title: stationTitle(props),
-    meta: [
-      props.address,
-      props.brand ? '' : m.independent,
-      props.motorway ? m.motorway : '',
-      shortageText(props),
-    ].filter(Boolean),
-    metric: Number.isFinite(props[view])
-      ? {
-        value: priceText(props[view]),
-        color: FUEL_FR_BAND_COLORS[band],
-        caption: [m.priceCaption(fuelName(view))],
-      }
+    ...panel,
+    headline: Number.isFinite(props.dropCents) ? changeText(props.dropCents) : null,
+    badge: Number.isFinite(props.dropCents)
+      ? { label: messages().bands[props.band]?.label || '', color: FUEL_FR_BAND_COLORS[props.band] }
       : null,
     lines,
-    footnote: m.source,
-    link: null,
   };
 }
 

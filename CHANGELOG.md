@@ -6,6 +6,23 @@ of current runtime behavior, see [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md
 ## [Unreleased] — 2026-09-15
 
 ### Added
+- **A clicked filling station now opens its card: the brand's logo, the
+  station's identity and a price board, and the globe no longer says
+  « Feature ».** The tag over a clicked station read « Feature » because the
+  shared loader titled a selection without the pack's own label; it now says
+  what the label says (« 2,130 €/L · Esso ») and follows the reading. The card
+  in the key opens on the brand's mark — the public-domain logo of 16 of the
+  20 recognised brands (Wikimedia Commons, 76 % of stations), a letter on its
+  colour for Carrefour, Système U, Match and Vito, a pump otherwise — then the
+  address with its postcode, a board drawn like the totem by the road (the EU
+  pump label B7/E5/E10/E85/LPG, the price with its thousandth set small, a dot
+  in the national price colour, the fuel being read lit, « En rupture » lines)
+  and, fetched when the card opens from `GET /api/fuel-fr/station/<id>`,
+  today's hours with « ouvert jusqu'à… », card payment at the pump 24/7 and
+  the services (measured 2026-11-30 over 9 830 stations: services on 9 161,
+  hours on 4 073). The export gains three columns for it: 4.9 → 8.0 MB,
+  727 → 970 KB gzipped, read only by the route, never sent with the map.
+
 - **The fuel layer now shows where each fuel is cheapest, and every line of
   its key can be switched off.** *Prix des carburants* gains a row of chips:
   « Baisse » keeps the diesel drop, and « Gazole », « SP95 », « SP98 », « E10 »,
