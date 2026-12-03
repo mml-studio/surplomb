@@ -2,13 +2,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PERMIT_LIST_RELAY_ERROR_HEADER,
+  PERMIT_RELAY_DOMAINS,
+  PERMIT_RELAY_HOSTS,
+  isPermitRelayHost,
   permitListRelayFetch,
   permitListRelayHosts,
   permitListRelayTarget,
+  permitRelayAllowlist,
   resolvePermitListRelay,
 } from './permitListRelay.mjs';
 import { permitListsRobots, readPermitCity } from './permitLists.mjs';
+import { openCartdsSession, readCartdsCommune } from './cartdsArchive.mjs';
 import { PERMIT_LISTS } from '../../src/data/permitListsFeed.js';
+import { CARTDS_INSTANCES } from '../../src/data/cartdsFeed.js';
+import { SIRAP_INSTANCES } from '../../src/data/sirapFeed.js';
+import { EPERMIS_API, EPERMIS_TOKEN_URL } from '../../src/data/epermisFeed.js';
 
 const RELAY = 'http://172.22.0.1:3128';
 const text = async (response, max) => { const body = await response.text(); return body.length <= max ? body : null; };
@@ -21,8 +29,11 @@ function fakeRelay(site) {
   const send = async (url, init = {}) => {
     const asked = new URL(url);
     const headers = new Headers(init.headers);
-    calls.push({ url, inner: asked.origin === RELAY && asked.pathname === '/fetch' ? asked.searchParams.get('url') : null, headers });
-    return site(calls.at(-1).inner ?? url, headers);
+    calls.push({
+      url, inner: asked.origin === RELAY && asked.pathname === '/fetch' ? asked.searchParams.get('url') : null,
+      headers, method: init.method || 'GET', body: init.body,
+    });
+    return site(calls.at(-1).inner ?? url, headers, init);
   };
   return { send, calls };
 }
@@ -54,7 +65,7 @@ test('the ten towns whose host drops the staging box are the relayed ones, and n
   assert.deepEqual([...hosts], ['a.example', 'api.a.example'], 'only `relay: true`, with a separate API host');
 });
 
-test('a GET to a relayed host goes to the relay with its address encoded; anything else goes direct', () => {
+test('a GET or POST to a relayed host goes to the relay with its address encoded; anything else goes direct', () => {
   const hosts = new Set(['herny.fr']);
   const url = 'https://herny.fr/wp-json/wp/v2/media?mime_type=application/pdf&after=2026-10-01T00:00:00&page=1&_fields=date,source_url,title';
   const target = new URL(permitListRelayTarget(url, {}, { relay: RELAY, hosts }));
@@ -62,7 +73,9 @@ test('a GET to a relayed host goes to the relay with its address encoded; anythi
   assert.equal(target.searchParams.get('url'), url, 'the query of the address survives the round trip');
   assert.equal([...target.searchParams.keys()].length, 1);
   assert.equal(permitListRelayTarget(url, { method: 'get' }, { relay: RELAY, hosts }), target.href);
-  assert.equal(permitListRelayTarget(url, { method: 'POST' }, { relay: RELAY, hosts }), url, 'the relay reads GET only');
+  assert.equal(permitListRelayTarget(url, { method: 'POST' }, { relay: RELAY, hosts }), target.href, 'a board’s form is POSTed');
+  assert.equal(permitListRelayTarget(url, { method: 'PUT' }, { relay: RELAY, hosts }), url, 'the relay reads GET and POST only');
+  assert.equal(permitListRelayTarget(url, { redirect: 'manual' }, { relay: RELAY, hosts }), url, 'the relay always follows');
   assert.equal(permitListRelayTarget('https://www.royat.fr/robots.txt', {}, { relay: RELAY, hosts }), 'https://www.royat.fr/robots.txt');
   assert.equal(permitListRelayTarget(url, {}, { relay: null, hosts }), url);
 });
@@ -71,7 +84,8 @@ test('without `PERMIT_LIST_RELAY`, or with no relayed town, the sweep keeps `fet
   const send = async () => new Response('');
   assert.equal(permitListRelayFetch(send, { relay: undefined, cities: PERMIT_LISTS }), send);
   assert.equal(permitListRelayFetch(send, { relay: '', cities: PERMIT_LISTS }), send);
-  assert.equal(permitListRelayFetch(send, { relay: RELAY, cities: [{ page: 'https://www.royat.fr/' }] }), send);
+  assert.equal(permitListRelayFetch(send, { relay: RELAY, cities: [{ page: 'https://www.royat.fr/' }], hosts: [], domains: [] }), send);
+  assert.notEqual(permitListRelayFetch(send, { relay: RELAY, cities: [] }), send, 'the measured hosts are relayed by default');
 });
 
 test('the site’s own answer passes through the relay; the relay’s own failure reads as no answer', async () => {
@@ -137,4 +151,71 @@ test('a relay that cannot reach a town leaves its robots.txt unsettled, not refu
   const refused = await permitListsRobots(city('wp-media-88132'), { fetch: site, text, bytes });
   assert.equal(refused.final, true);
   assert.equal(refused.allows('/wp-json/wp/v2/media'), false);
+});
+
+test('the hosts that refuse the new box are relayed by domain or by name, and nothing that merely looks like them', () => {
+  const route = { hosts: new Set(PERMIT_RELAY_HOSTS), domains: PERMIT_RELAY_DOMAINS };
+  for (const host of [
+    'mamp.geosphere.fr', 'geosphere.fr', 'demarchesurbanisme-rennesmetropole.pu.sirap.com', 'portail-usager.sirap.com',
+    'montelimar.dematdoc.eu', 'auth.clicmap.fr', 'api-v2.clicmap.fr', 'MAMP.GEOSPHERE.FR.', 'portail.ville-bourges.fr',
+  ]) assert.equal(isPermitRelayHost(host, route), true, host);
+  for (const host of ['geosphere.fr.example', 'notgeosphere.fr', 'www.royat.fr', 'affichage.e-permis.fr', 'ville-bourges.fr']) {
+    assert.equal(isPermitRelayHost(host, route), false, host);
+  }
+  const hostOf = (address) => new URL(address).hostname;
+  for (const instance of CARTDS_INSTANCES.filter((entry) => hostOf(entry.base).endsWith('.geosphere.fr'))) {
+    assert.equal(isPermitRelayHost(hostOf(instance.base), route), true, instance.key);
+  }
+  for (const instance of SIRAP_INSTANCES.filter((entry) => hostOf(entry.base).endsWith('.sirap.com'))) {
+    assert.equal(isPermitRelayHost(hostOf(instance.base), route), true, instance.key);
+  }
+  for (const address of [EPERMIS_API, EPERMIS_TOKEN_URL]) assert.equal(isPermitRelayHost(hostOf(address), route), true, address);
+  for (const host of PERMIT_RELAY_HOSTS) {
+    assert.equal(host, host.toLowerCase(), host);
+    assert.equal(isPermitRelayHost(host, { hosts: new Set(), domains: PERMIT_RELAY_DOMAINS }), false, `${host} is already a domain's`);
+  }
+});
+
+test('a Cart@DS board is read through the relay: its cookie comes back, and the form goes out with it', async () => {
+  const instance = CARTDS_INSTANCES.find((entry) => entry.key === 'mamp');
+  const { send, calls } = fakeRelay((url, headers, init) => {
+    const { pathname } = new URL(url);
+    if (pathname.endsWith('/Login/AffichageReglementaire')) {
+      const answer = new Response('<input name="__RequestVerificationToken" type="hidden" value="tok" />', {
+        headers: { 'Content-Type': 'text/html' },
+      });
+      answer.headers.append('Set-Cookie', '.AspNetCore.Antiforgery=abc; path=/; HttpOnly');
+      answer.headers.append('Set-Cookie', 'ARRAffinity=xyz; path=/');
+      return answer;
+    }
+    if (pathname.endsWith('/Login/GetRapportDossier') && init.method === 'POST'
+      && headers.get('cookie') === '.AspNetCore.Antiforgery=abc; ARRAffinity=xyz'
+      && headers.get('origin') === 'https://mamp.geosphere.fr') {
+      const form = new URLSearchParams(String(init.body));
+      const rows = form.get('__RequestVerificationToken') === 'tok'
+        ? [['29/09/2026', `PC 013 007 26 ${form.get('TypeInformation')}`, '28/09/2026', null, '3 Chemin des Nourades', '', '', '']]
+        : [];
+      return new Response(JSON.stringify({ recordsTotal: rows.length, data: rows }), { headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response('', { status: 404 });
+  });
+  const relayed = permitListRelayFetch(send, { relay: RELAY });
+  const http = { fetch: (url, init) => relayed(url, init).catch(() => null), text: (response, max = Infinity) => text(response, max) };
+  const session = await openCartdsSession(instance, http);
+  assert.deepEqual(session, { token: 'tok', cookie: '.AspNetCore.Antiforgery=abc; ARRAffinity=xyz' });
+  const read = await readCartdsCommune(instance, '13007', session, http);
+  assert.ok(read, 'both boards answered');
+  assert.ok(calls.every((call) => new URL(call.url).origin === RELAY), 'every call went through the relay');
+  assert.deepEqual(calls.map((call) => call.method), ['GET', 'POST', 'POST']);
+  assert.equal(new URL(calls[1].inner).hostname, 'mamp.geosphere.fr');
+});
+
+test('the relay’s allowlist names every relayed host once, the towns’ twins, and no host a domain already covers', () => {
+  const lines = permitRelayAllowlist(PERMIT_LISTS).split('\n').filter((line) => line && !line.startsWith('#'));
+  assert.deepEqual(lines.filter((line) => line.startsWith('.')), PERMIT_RELAY_DOMAINS.map((domain) => `.${domain}`));
+  const hosts = lines.filter((line) => !line.startsWith('.'));
+  assert.equal(new Set(hosts).size, hosts.length, 'no duplicate');
+  for (const host of [...PERMIT_RELAY_HOSTS, ...permitListRelayHosts(PERMIT_LISTS)]) assert.ok(hosts.includes(host), host);
+  for (const host of ['nevoy.fr', 'www.herny.fr', 'cercoux.fr']) assert.ok(hosts.includes(host), `${host}, a redirect away`);
+  assert.ok(!hosts.includes('www.actes.beziers.fr'), 'a subdomain gets no www. twin');
 });

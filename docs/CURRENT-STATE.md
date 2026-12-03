@@ -6389,8 +6389,28 @@ check are unchanged and keyed on the town's address; all ten files allowed
 `/wp-json/` and the uploads on 2026-11-15. A failure of the relay itself
 (`X-Relay-Error`: a host it does not serve, a site it could not reach) reads
 as a site that did not answer — tried again the next night, never a robots
-refusal. The relay, and how it is reached: `docs/DEPLOY.md`, « Towns read
+refusal. The relay, and how it is reached: `docs/DEPLOY.md`, « Hosts read
 through a relay ».
+
+**About 300 permit hosts are read through the same relay since the server
+moved (2026-12-03).** The new server's IPv4 address is dropped or refused by
+hosts the previous one read every night: its first night read 279 of 1 854
+Cart@DS municipalities, 1 of 1 986 Sirap ones, 0 of 84 e-permis ones and 66
+fewer DematDOC registers. Asked for its `robots.txt` from the server and from
+the relay's network that day, 300 of the 616 source hosts failed from the
+server only (259 connection timeouts, 38 HTTP 403, two 500s, one reset) and
+answered the relay's. `PERMIT_RELAY_DOMAINS` (`geosphere.fr`, `sirap.com`,
+`dematdoc.eu`, `clicmap.fr`) and `PERMIT_RELAY_HOSTS` (26 Cart@DS fronts and
+towns' sites) in `scripts/lib/permitListRelay.mjs` name them, and every
+request any permit reader sends them — Cart@DS, Sirap, e-permis, the lists,
+a scan as well as the nightly sweep — goes through the relay when
+`PERMIT_LIST_RELAY` is set (`permitRelaySend` in `vite.config.js`). The relay
+carries GET and POST: a Cart@DS board is a form POST bound to the cookie its
+page sets, and e-permis asks its token by POST. A request with
+`redirect: 'manual'` stays direct, since the relay follows redirects.
+Measured through the relay from the server that day: Aix-Marseille's two
+boards, Rennes Métropole's Sirap PU, Nice's e-permis token and lists, and a
+DematDOC register all answered.
 
 **Arbonne and Ayherre, two Pays basque communes (2026-11-16).** A sieve of
 the 189 communes of the Basque agglomeration, Maremne Adour Côte-Sud and the

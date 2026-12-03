@@ -496,24 +496,50 @@ Rows the edition changed, by `DPC_DERN`: ~34 000 (1.1 %) — a diff archive
 would be ~25 MB a year, chosen against because one damaged diff falsifies
 every later month.
 
-### Towns read through a relay
+### Hosts read through a relay
 
-Ten WordPress towns' sites (`source.relay: true` in
-`src/data/wpMediaCities.js`) drop or refuse the box's own address and serve
-another network normally. The permit-list sweep reads them through a small
-HTTP relay on that other network, once a night like every other source; the
-pacing, the user agent and the `robots.txt` check stay in the container
-(`scripts/lib/permitListRelay.mjs`, `docs/CURRENT-STATE.md`).
+Some hosts of public permit postings drop or refuse the box's own address and
+serve another network normally. The permit readers send their requests to
+those hosts through a small HTTP relay on that other network; the pacing, the
+user agent and the `robots.txt` check stay in the container
+(`scripts/lib/permitListRelay.mjs`, `docs/CURRENT-STATE.md`). Two waves:
+
+- **2026-11-15**: ten WordPress towns' sites, flagged `source.relay: true` in
+  `src/data/wpMediaCities.js`.
+- **2026-12-03**, after the move to a new server: about 300 hosts, by domain
+  (`geosphere.fr`, `sirap.com`, `dematdoc.eu`, `clicmap.fr`) and by name
+  (`PERMIT_RELAY_DOMAINS` and `PERMIT_RELAY_HOSTS`). The first night on the
+  new address read 279 of 1 854 Cart@DS municipalities and 1 of 1 986 Sirap
+  ones; the hosts were found by asking every source host for its
+  `robots.txt` from the box and from the relay machine.
+
+**After any change of the box's outbound address, do that again before the
+first night**: compare the last two nights' `sweep.json` per family (they are
+in `/opt/gev/backups/archive-*.tar.gz`), and probe every host from both sides.
+
+The relay is `deploy/thinkcentre/relais-permis.py`, installed as
+`/usr/local/sbin/relais-permis`. Its allowlist, `/etc/relais-permis/hotes`, is
+printed by the repository, so a host added to `permitListRelay.mjs` is
+installed there in the same change:
+
+```bash
+npm run permits:relay-hosts > /tmp/hotes
+scp /tmp/hotes relay-machine:/tmp/ && ssh relay-machine 'sudo install -m 0644 /tmp/hotes /etc/relais-permis/hotes && sudo systemctl restart relais-permis'
+```
 
 What runs, set up on 2026-11-15:
 
 - **On the relay machine**, as a dedicated unprivileged user with no shell:
-  a Python stdlib HTTP server on `127.0.0.1:3128` only. `GET
-  /fetch?url=<encoded>` performs a GET (redirects followed, each one checked),
-  forwards `Accept`, `User-Agent`, `If-None-Match` and `If-Modified-Since`,
-  and passes the status, `Content-Type`, `ETag`, `Last-Modified` and
-  `Retry-After` back. It serves an allowlist of the towns' hostnames, standard
-  ports only, 64 MB and 55 s at most, and marks its own failures with
+  a Python stdlib HTTP server on `127.0.0.1:3128` only. `GET` or `POST
+  /fetch?url=<encoded>` performs the same request (a POST with its body, 1 MB
+  at most; redirects followed, each one checked), forwards the headers the
+  readers set (`Accept`, `User-Agent`, conditional headers, `Cookie`,
+  `Content-Type`, `Referer`, `Origin`, `X-Requested-With`, `Authorization`,
+  `Env`, `X-Tenant-Id`), and passes the status, `Content-Type`, `ETag`,
+  `Last-Modified`, `Retry-After`, `Content-Disposition` and every
+  `Set-Cookie` back. It serves its allowlist only (a line is a host, a line
+  `.<domain>` a domain and its subdomains), standard ports only, 64 MB and
+  55 s at most, six requests at once, and marks its own failures with
   `X-Relay-Error`; `GET /sante` answers `ok`. Its systemd unit denies it the
   private ranges (the LAN, Tailscale) except the DNS resolver.
 - **A tunnel**: the same user keeps `ssh -N -R 172.22.0.1:3128:127.0.0.1:3128`
@@ -542,7 +568,7 @@ ssh box "docker exec gev node -e \"fetch(process.env.PERMIT_LIST_RELAY+'/fetch?u
 
 If the Docker network is ever recreated with another gateway, the tunnel's
 bind, `permitlisten`, `PermitListen`, the ufw rule and `PERMIT_LIST_RELAY`
-all change together. With the tunnel down the ten towns read as hosts that
+all change together. With the tunnel down the relayed hosts read as hosts that
 did not answer, and the archive check names them two days later; a town
 added to the registry with `relay: true` must also be added to the relay's
 allowlist, or the relay refuses it the same way.

@@ -1248,6 +1248,20 @@ of current runtime behavior, see [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md
   of twice.
 
 ### Fixed
+- **The permit archive reads the Cart@DS, Sirap, e-permis and DematDOC boards
+  again after the move to a new server.** The first night on the new server's
+  address (2026-12-02 to 03) read 279 of 1 854 Cart@DS municipalities against
+  1 817 the night before, 1 of 1 986 Sirap ones against 1 986, 0 of 84
+  e-permis ones, and 80 fewer town lists, 66 of them DematDOC registers. Every
+  source host was asked for its `robots.txt` from the server and from another
+  network: 300 of 616 failed from the server only — connection timeouts,
+  CloudFront's « Request blocked » for Sirap, 403s — and answered the other
+  network. Those hosts are now read through the relay the ten WordPress towns
+  have used since 15 November, at the same pace, with the same user agent and
+  `robots.txt` check: the Cart@DS, Sirap, DematDOC and e-permis domains, and 26
+  hosts by name. The relay now carries the boards' form posts, their cookies
+  and the e-permis token request, and its allowlist is printed by
+  `npm run permits:relay-hosts`.
 - **Marseille, Arles, Anglet and seven more towns post their permits to the
   map again.** Their lists or acts had stopped reaching the daily archive
   between 5 October and 13 November — Marseille on 17 October, whose list of
