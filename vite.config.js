@@ -27765,10 +27765,25 @@ function adsFranceProxy() {
   trustCartdsIntermediates([...CARTDS_INSTANCES, ...PERMIT_LISTS]);
 
   /**
-   * One request to an instance, or null. Never throws. `send` is `fetch`, or
-   * the permit lists' relayed one (`permitListsHttp`).
+   * `fetch`, except that a GET or POST to a host that drops or refuses this
+   * box's address goes through the relay `PERMIT_LIST_RELAY` names
+   * (`scripts/lib/permitListRelay.mjs`): the measured Cart@DS, Sirap, DematDOC
+   * and e-permis hosts, a few towns' own sites, and the towns flagged
+   * `source.relay`. Unset, every request goes direct. The pacing, the user
+   * agent and the robots.txt check still key on the site's own address, which
+   * is what every caller hands `awaitUpstreamSlot`. `fetch` is looked up per
+   * call, not captured here.
    */
-  async function cartdsFetch(url, init = {}, send = fetch) {
+  const permitRelaySend = permitListRelayFetch(
+    (url, init) => fetch(url, init),
+    { relay: process.env.PERMIT_LIST_RELAY, cities: PERMIT_LISTS },
+  );
+
+  /**
+   * One request to an instance, or null. Never throws. `send` is `fetch`
+   * through the relay for the hosts that refuse this box (`permitRelaySend`).
+   */
+  async function cartdsFetch(url, init = {}, send = permitRelaySend) {
     if (!(await awaitUpstreamSlot(url)).ok) return null;
     try {
       const response = await send(url, {
@@ -28690,14 +28705,6 @@ function adsFranceProxy() {
     path.join(process.cwd(), PERMIT_LISTS_ARCHIVE_DIR), console, PERMIT_LIST_ROWS,
   );
   /**
-   * `fetch`, except that a GET to a town flagged `source.relay` goes through
-   * the relay `PERMIT_LIST_RELAY` names (`scripts/lib/permitListRelay.mjs`):
-   * its host drops this box's connections. Unset, it is `fetch` itself. The
-   * pacing, the user agent and the robots.txt check still key on the town's
-   * own address, which is what the two callers below hand `awaitUpstreamSlot`.
-   */
-  const permitListsSend = permitListRelayFetch(fetch, { relay: process.env.PERMIT_LIST_RELAY, cities: PERMIT_LISTS });
-  /**
    * The Cart@DS calls, with a body as bytes and a longer timeout: a city's
    * list is megabytes of PDF where a board is kilobytes of JSON.
    */
@@ -28706,7 +28713,7 @@ function adsFranceProxy() {
     // city's reader identifies PDFs and opted-in XLSX sheets with `Accept`.
     fetch: (url, init = {}) => (/\.(?:pdf|xlsx)$|\/showFile\.jsp$|\/api\/entities\/content\//i.test(new URL(url).pathname)
       || ['application/pdf', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'].includes(init.headers?.Accept)
-      ? permitListPdfFetch(url, init) : cartdsFetch(url, init, permitListsSend)),
+      ? permitListPdfFetch(url, init) : cartdsFetch(url, init)),
     text: cartdsText,
     bytes: async (response, maxBytes) => {
       try {
@@ -28720,7 +28727,7 @@ function adsFranceProxy() {
   async function permitListPdfFetch(url, init) {
     if (!(await awaitUpstreamSlot(url)).ok) return null;
     try {
-      const response = await permitListsSend(url, {
+      const response = await permitRelaySend(url, {
         ...init,
         signal: AbortSignal.timeout(PERMIT_LISTS_PDF_TIMEOUT_MS),
         headers: { 'User-Agent': CARTDS_USER_AGENT, ...(init.headers || {}) },
